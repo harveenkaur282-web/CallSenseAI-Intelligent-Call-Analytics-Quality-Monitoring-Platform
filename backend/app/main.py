@@ -3,6 +3,8 @@ import uuid
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from pydantic import BaseModel
 
+from app.services.transcriber import transcribe_audio
+
 app = FastAPI(
     title="CallSenseAI API",
     description="Intelligent Call Analytics & Quality Monitoring Platform",
@@ -20,12 +22,23 @@ class HealthResponse(BaseModel):
     service: str
 
 
+class TranscriptSegment(BaseModel):
+    start: float
+    end: float
+    text: str
+
+
 class CallUploadResponse(BaseModel):
     call_id: str
     filename: str
     content_type: str | None
     size_bytes: int
     status: str
+    language: str
+    duration_seconds: float
+    processing_time_seconds: float
+    full_text: str
+    segments: list[TranscriptSegment]
 
 
 @app.get("/health", response_model=HealthResponse, tags=["System"])
@@ -53,10 +66,17 @@ async def upload_call(file: UploadFile = File(...)) -> CallUploadResponse:
     content = await file.read()
     dest_path.write_bytes(content)
 
+    result = transcribe_audio(dest_path)
+
     return CallUploadResponse(
         call_id=call_id,
         filename=file.filename,
         content_type=file.content_type,
         size_bytes=len(content),
-        status="uploaded",
+        status="transcribed",
+        language=result["language"],
+        duration_seconds=result["duration_seconds"],
+        processing_time_seconds=result["processing_time_seconds"],
+        full_text=result["full_text"],
+        segments=[TranscriptSegment(**seg) for seg in result["segments"]],
     )
